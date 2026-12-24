@@ -7,6 +7,8 @@ EVT_WDF_DRIVER_UNLOAD DriverUnload;
 EVT_WDF_DEVICE_FILE_CREATE DeviceFileCreate;
 EVT_WDF_FILE_CLOSE DeviceFileClose;
 
+EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL DeviceIoControlCallback;
+
 typedef struct _DEVICE_CONTEXT {
     ULONG PacketCount;
 } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
@@ -36,6 +38,7 @@ NTSTATUS DriverEntry(
     WDF_DRIVER_CONFIG config;
     WDF_OBJECT_ATTRIBUTES attributes;
     WDF_FILEOBJECT_CONFIG fileConfig;
+    WDF_IO_QUEUE_CONFIG queueConfig;
 
     PWDFDEVICE_INIT deviceInit;
 
@@ -129,6 +132,26 @@ NTSTATUS DriverEntry(
     status = WdfDeviceCreateSymbolicLink(
         device,
         &g_SymLinkName
+    );
+
+    if (!NT_SUCCESS(status)) {
+        WdfObjectDelete(device);
+        return status;
+    }
+
+    WDF_IO_QUEUE_CONFIG_INIT_DEFAULT_QUEUE(
+        &queueConfig,
+        WdfIoQueueDispatchSequential
+    );
+
+    queueConfig.PowerManaged = WdfFalse;
+    queueConfig.EvtIoDeviceControl = DeviceIoControlCallback;
+
+    status = WdfIoQueueCreate(
+        device,
+        &queueConfig,
+        WDF_NO_OBJECT_ATTRIBUTES,
+        WDF_NO_HANDLE
     );
 
     if (!NT_SUCCESS(status)) {
