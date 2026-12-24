@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "name": "Win64-Kernel",
+      "includePath": [
+        "${workspaceFolder}/**",
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/km",
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/km/crt",
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared",
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um",
+        "C:/Program Files (x86)/Windows Kits/10/Include/wdf/kmdf/1.33"
+      ],
+      "defines": [
+        "_AMD64_",
+        "_WIN64",
+        "KERNEL_MODE",
+        "NDEBUG"
+      ],
+      "cStandard": "c17",
+      "intelliSenseMode": "windows-msvc-x64"
+    }
+  ],
+  "version": 4
+}
