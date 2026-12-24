@@ -1,25 +1,18 @@
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use std::mem::size_of;
 
 use windows::{
-    core::w,
     Win32::{
-        Foundation::{CloseHandle, GENERIC_READ},
+        Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ},
         Storage::FileSystem::{
-            CreateFileW,
-            FILE_ATTRIBUTE_NORMAL,
-            FILE_SHARE_READ,
-            FILE_SHARE_WRITE,
-            OPEN_EXISTING,
+            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
         },
         System::IO::DeviceIoControl,
     },
+    core::w,
 };
 
-use crate::protocol::{
-    PROCWIRE_IOCTL_GET_VERSION,
-    PROCWIRE_VERSION,
-};
+use crate::protocol::{PROCWIRE_IOCTL_GET_VERSION, PROCWIRE_VERSION};
 
 pub fn get_version() -> Result<PROCWIRE_VERSION> {
     let handle = unsafe {
@@ -31,13 +24,17 @@ pub fn get_version() -> Result<PROCWIRE_VERSION> {
             OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL,
             None,
-        )?
-    };
+        )
+    }
+    .map_err(|error| {
+        if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
+            anyhow::Error::new(error).context("Access denied. Run ProcWire as administrator.")
+        } else {
+            error.into()
+        }
+    })?;
 
-    let mut version = PROCWIRE_VERSION {
-        Major: 0,
-        Minor: 0,
-    };
+    let mut version = PROCWIRE_VERSION { Major: 0, Minor: 0 };
 
     let mut bytes_returned = 0u32;
 
@@ -66,3 +63,4 @@ pub fn get_version() -> Result<PROCWIRE_VERSION> {
 
     Ok(version)
 }
+

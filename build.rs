@@ -10,9 +10,7 @@ fn main() {
         .generate()
         .expect("Failed to generate bindings");
 
-    let out_dir = PathBuf::from(
-        env::var("OUT_DIR").unwrap()
-    );
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
     bindings
         .write_to_file(out_dir.join("bindings.rs"))

@@ -1,8 +1,9 @@
 mod driver;
 mod protocol;
+mod service;
 
+use anyhow::Context;
 use clap::{Parser, Subcommand};
-
 
 #[derive(Parser)]
 #[command(
@@ -42,19 +43,10 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum DriverCommands {
-    /// Install the kernel driver
     Install,
-
-    /// Uninstall the kernel driver
     Uninstall,
-
-    /// Start the kernel driver
     Start,
-
-    /// Stop the kernel driver
     Stop,
-
-    /// Display the current driver status
     Status,
 }
 
@@ -71,12 +63,17 @@ fn main() -> anyhow::Result<()> {
             }
             DriverCommands::Start => {
                 println!("Starting ProcWire driver...");
+                service::start_driver().context("Failed to start driver")?;
+                println!("Driver is running.");
             }
             DriverCommands::Stop => {
                 println!("Stopping ProcWire driver...");
+                service::stop_driver().context("Failed to stop driver")?;
+                println!("Driver stop request succeeded.");
             }
             DriverCommands::Status => {
-                println!("Checking driver status...");
+                let status = service::status_driver()?;
+                println!("Driver status: {:?}", status);
             }
         },
 
@@ -84,11 +81,7 @@ fn main() -> anyhow::Result<()> {
             let version = driver::get_version()?;
 
             println!("Driver connected");
-            println!(
-                "Protocol version: {}.{}",
-                version.Major,
-                version.Minor
-            );
+            println!("Protocol version: {}.{}", version.Major, version.Minor);
         }
 
         Commands::Monitor { pid, process } => {
