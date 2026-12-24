@@ -1,3 +1,4 @@
+mod capture;
 mod driver;
 mod protocol;
 mod service;
@@ -30,6 +31,12 @@ enum Commands {
 
     Ping,
 
+    /// Control passive observation of outbound IPv4 connections
+    Sniff {
+        #[command(subcommand)]
+        command: SniffCommands,
+    },
+
     Monitor {
         #[arg(long)]
         pid: Option<u32>,
@@ -49,6 +56,18 @@ enum DriverCommands {
     Start,
     Stop,
     Status,
+}
+
+#[derive(Subcommand)]
+enum SniffCommands {
+    /// Record outbound IPv4 connection events to a JSON Lines file
+    Start {
+        /// Path to a new output file
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Stop the running capture and let the writer drain queued events
+    Stop,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -86,6 +105,16 @@ fn main() -> anyhow::Result<()> {
             println!("Driver connected");
             println!("Protocol version: {}.{}", version.Major, version.Minor);
         }
+
+        Commands::Sniff { command } => match command {
+            SniffCommands::Start { output } => {
+                capture::write_to_file(&output)?;
+            }
+            SniffCommands::Stop => {
+                driver::stop_capture().context("Failed to stop sniffing")?;
+                println!("Sniffing stopped.");
+            }
+        },
 
         Commands::Monitor { pid, process } => {
             println!("Starting network monitor...");

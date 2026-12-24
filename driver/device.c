@@ -1,16 +1,9 @@
 #include "driver.h"
+#include "capture.h"
+#include "wfp.h"
 
 static EVT_WDF_DEVICE_FILE_CREATE DeviceFileCreate;
 static EVT_WDF_FILE_CLOSE DeviceFileClose;
-
-typedef struct _DEVICE_CONTEXT {
-    ULONG PacketCount;
-} DEVICE_CONTEXT, *PDEVICE_CONTEXT;
-
-WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(
-    DEVICE_CONTEXT,
-    GetDeviceContext
-);
 
 static UNICODE_STRING g_DeviceName =
     RTL_CONSTANT_STRING(L"\\Device\\ProcWire");
@@ -24,7 +17,6 @@ NTSTATUS CreateControlDevice(
 {
     NTSTATUS status;
     WDFDEVICE device;
-    WDF_OBJECT_ATTRIBUTES attributes;
     WDF_FILEOBJECT_CONFIG fileConfig;
     PWDFDEVICE_INIT deviceInit;
 
@@ -76,14 +68,9 @@ NTSTATUS CreateControlDevice(
         WDF_NO_OBJECT_ATTRIBUTES
     );
 
-    WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(
-        &attributes,
-        DEVICE_CONTEXT
-    );
-
     status = WdfDeviceCreate(
         &deviceInit,
-        &attributes,
+        WDF_NO_OBJECT_ATTRIBUTES,
         &device
     );
 
@@ -91,9 +78,6 @@ NTSTATUS CreateControlDevice(
         WdfDeviceInitFree(deviceInit);
         return status;
     }
-
-    PDEVICE_CONTEXT context = GetDeviceContext(device);
-    context->PacketCount = 0;
 
     status = WdfDeviceCreateSymbolicLink(
         device,
@@ -106,6 +90,13 @@ NTSTATUS CreateControlDevice(
     }
 
     status = CreateDefaultIoQueue(device);
+    if (!NT_SUCCESS(status)) {
+        WdfObjectDelete(device);
+        return status;
+    }
+
+    ProcWireCaptureInitialize();
+    status = ProcWireWfpInitialize(WdfDeviceWdmGetDeviceObject(device));
     if (!NT_SUCCESS(status)) {
         WdfObjectDelete(device);
         return status;
@@ -137,7 +128,7 @@ static VOID DeviceFileClose(
     _In_ WDFFILEOBJECT FileObject
 )
 {
-    UNREFERENCED_PARAMETER(FileObject);
+    ProcWireCaptureClose(FileObject);
 
     DbgPrintEx(
         DPFLTR_IHVDRIVER_ID,

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define PROCWIRE_PROTOCOL_MAJOR 1u
-#define PROCWIRE_PROTOCOL_MINOR 0u
+#define PROCWIRE_PROTOCOL_MINOR 2u
 
 // IOCTL codes
 // CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800,
@@ -12,9 +12,32 @@
 
 #define PROCWIRE_IOCTL_GET_VERSION 0x00226000u
 
+// FILE_DEVICE_UNKNOWN, functions 0x801 and 0x802, METHOD_BUFFERED, FILE_WRITE_ACCESS.
+#define PROCWIRE_IOCTL_START_CAPTURE 0x0022A004u
+#define PROCWIRE_IOCTL_STOP_CAPTURE  0x0022A008u
+
+// Function 0x803, METHOD_BUFFERED, FILE_READ_ACCESS.
+#define PROCWIRE_IOCTL_READ_CAPTURE  0x0022600Cu
+#define PROCWIRE_CAPTURE_BATCH_SIZE 64u
+
 typedef struct _PROCWIRE_VERSION {
     uint32_t Major;
     uint32_t Minor;
 } PROCWIRE_VERSION, *PPROCWIRE_VERSION;
+
+typedef struct _PROCWIRE_CONNECTION_EVENT {
+    uint64_t ProcessId;
+    uint32_t RemoteAddress; // Host byte order.
+    uint16_t RemotePort;    // Host byte order.
+    uint8_t Protocol;
+    uint8_t HasProcessId;
+} PROCWIRE_CONNECTION_EVENT;
+
+typedef struct _PROCWIRE_CAPTURE_BATCH {
+    uint64_t Dropped;
+    uint32_t Count;
+    uint32_t Active;
+    PROCWIRE_CONNECTION_EVENT Events[PROCWIRE_CAPTURE_BATCH_SIZE];
+} PROCWIRE_CAPTURE_BATCH;
 
 #endif // PROCWIRE_PROTOCOL_H

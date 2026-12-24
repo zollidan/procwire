@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "wfp.h"
 
 DRIVER_INITIALIZE DriverEntry;
 static EVT_WDF_DRIVER_UNLOAD DriverUnload;
@@ -51,6 +52,8 @@ static VOID DriverUnload(
 )
 {
     UNREFERENCED_PARAMETER(Driver);
+
+    ProcWireWfpUninitialize();
 
     DbgPrintEx(
         DPFLTR_IHVDRIVER_ID,

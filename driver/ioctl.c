@@ -1,5 +1,5 @@
 #include "driver.h"
-#include "../protocol/procwire.h"
+#include "capture.h"
 
 static EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL DeviceIoControlCallback;
 
@@ -34,8 +34,6 @@ static VOID DeviceIoControlCallback(
 )
 {
     UNREFERENCED_PARAMETER(Queue);
-    UNREFERENCED_PARAMETER(OutputBufferLength);
-
     NTSTATUS status;
 
     switch (IoControlCode) {
@@ -73,6 +71,42 @@ static VOID DeviceIoControlCallback(
                 sizeof(PROCWIRE_VERSION)
             );
 
+            return;
+        }
+
+        case PROCWIRE_IOCTL_START_CAPTURE:
+        case PROCWIRE_IOCTL_STOP_CAPTURE:
+            if (InputBufferLength != 0 || OutputBufferLength != 0) {
+                WdfRequestComplete(Request, STATUS_INVALID_PARAMETER);
+                return;
+            }
+
+            if (IoControlCode == PROCWIRE_IOCTL_START_CAPTURE) {
+                status = ProcWireCaptureStart(WdfRequestGetFileObject(Request));
+            } else {
+                ProcWireCaptureStop();
+                status = STATUS_SUCCESS;
+            }
+            WdfRequestComplete(Request, status);
+            return;
+
+        case PROCWIRE_IOCTL_READ_CAPTURE: {
+            PROCWIRE_CAPTURE_BATCH* batch;
+
+            if (InputBufferLength != 0) {
+                WdfRequestComplete(Request, STATUS_INVALID_PARAMETER);
+                return;
+            }
+
+            status = WdfRequestRetrieveOutputBuffer(
+                Request, sizeof(*batch), (PVOID*)&batch, NULL
+            );
+            if (NT_SUCCESS(status)) {
+                status = ProcWireCaptureRead(WdfRequestGetFileObject(Request), batch);
+            }
+            WdfRequestCompleteWithInformation(
+                Request, status, NT_SUCCESS(status) ? sizeof(*batch) : 0
+            );
             return;
         }
 

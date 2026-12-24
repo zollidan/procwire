@@ -52,10 +52,14 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="driver\capture.c" />
     <ClCompile Include="driver\device.c" />
     <ClCompile Include="driver\driver.c" />
     <ClCompile Include="driver\ioctl.c" />
+    <ClCompile Include="driver\wfp.c" />
+    <ClInclude Include="driver\capture.h" />
     <ClInclude Include="driver\driver.h" />
+    <ClInclude Include="driver\wfp.h" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
