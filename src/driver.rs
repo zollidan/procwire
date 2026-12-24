@@ -63,4 +63,3 @@ pub fn get_version() -> Result<PROCWIRE_VERSION> {
 
     Ok(version)
 }
-

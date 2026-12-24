@@ -2,6 +2,8 @@ mod driver;
 mod protocol;
 mod service;
 
+use std::path::PathBuf;
+
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 
@@ -26,16 +28,12 @@ enum Commands {
         command: DriverCommands,
     },
 
-    /// Check communication with the driver
     Ping,
 
-    /// Monitor network traffic in real time
     Monitor {
-        /// Filter traffic by process ID
         #[arg(long)]
         pid: Option<u32>,
 
-        /// Filter traffic by process name
         #[arg(long)]
         process: Option<String>,
     },
@@ -43,7 +41,10 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum DriverCommands {
-    Install,
+    Install {
+        #[arg(long)]
+        path: PathBuf,
+    },
     Uninstall,
     Start,
     Stop,
@@ -55,11 +56,13 @@ fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Commands::Driver { command } => match command {
-            DriverCommands::Install => {
-                println!("Installing ProcWire driver...");
+            DriverCommands::Install { path } => {
+                service::install_driver(&path).context("Failed to install driver")?;
+                println!("Driver registered.");
             }
             DriverCommands::Uninstall => {
-                println!("Uninstalling ProcWire driver...");
+                service::uninstall_driver().context("Failed to uninstall driver")?;
+                println!("Driver registration removal request succeeded.");
             }
             DriverCommands::Start => {
                 println!("Starting ProcWire driver...");
