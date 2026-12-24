@@ -1,25 +1,26 @@
-#define INITGUID
-
 #include <ntddk.h>
-
-#define NDIS630 // define new windows verions like 10/11
-#include <ndis.h> // network headers
-
-#include <fwpsk.h> // WFP Callout API
-#include <fwpmk.h> // Management API
-
-// guid generator
-#include <guiddef.h>
+#include <wdf.h>
 
 DRIVER_INITIALIZE DriverEntry;
-DRIVER_UNLOAD DriverUnload;
 
-typedef struct _DEVICE_EXTENSION {
+EVT_WDF_DRIVER_UNLOAD DriverUnload;
+EVT_WDF_DEVICE_FILE_CREATE DeviceFileCreate;
+EVT_WDF_FILE_CLOSE DeviceFileClose;
+
+typedef struct _DEVICE_CONTEXT {
     ULONG PacketCount;
-} DEVICE_EXTENSION, *PDEVICE_EXTENSION;
+} DEVICE_CONTEXT, *PDEVICE_CONTEXT;
 
-UNICODE_STRING g_DeviceName = RTL_CONSTANT_STRING(L"\\Device\\ProcWire");
-UNICODE_STRING g_SymLinkName = RTL_CONSTANT_STRING(L"\\DosDevices\\ProcWire");
+WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(
+    DEVICE_CONTEXT,
+    GetDeviceContext
+);
+
+UNICODE_STRING g_DeviceName =
+    RTL_CONSTANT_STRING(L"\\Device\\ProcWire");
+
+UNICODE_STRING g_SymLinkName =
+    RTL_CONSTANT_STRING(L"\\DosDevices\\ProcWire");
 
 
 NTSTATUS DriverEntry(
@@ -27,58 +28,165 @@ NTSTATUS DriverEntry(
     _In_ PUNICODE_STRING RegistryPath
 )
 {
-    UNREFERENCED_PARAMETER(RegistryPath);
-
     NTSTATUS status;
-    PDEVICE_OBJECT deviceObject = NULL;
 
-    status = IoCreateDevice(
-        DriverObject,
-        sizeof(DEVICE_EXTENSION),
-        &g_DeviceName,
-        FILE_DEVICE_UNKNOWN,
-        FILE_DEVICE_SECURE_OPEN,
-        FALSE,
-        &deviceObject
+    WDFDRIVER driver;
+    WDFDEVICE device;
+
+    WDF_DRIVER_CONFIG config;
+    WDF_OBJECT_ATTRIBUTES attributes;
+    WDF_FILEOBJECT_CONFIG fileConfig;
+
+    PWDFDEVICE_INIT deviceInit;
+
+    UNICODE_STRING sddl = RTL_CONSTANT_STRING(
+        L"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
     );
+
+    WDF_DRIVER_CONFIG_INIT(
+        &config,
+        WDF_NO_EVENT_CALLBACK
+    );
+
+    config.DriverInitFlags |= WdfDriverInitNonPnpDriver;
+    config.EvtDriverUnload = DriverUnload;
+
+    status = WdfDriverCreate(
+        DriverObject,
+        RegistryPath,
+        WDF_NO_OBJECT_ATTRIBUTES,
+        &config,
+        &driver
+    );
+
     if (!NT_SUCCESS(status)) {
         return status;
     }
 
-    PDEVICE_EXTENSION ext = (PDEVICE_EXTENSION)deviceObject->DeviceExtension;
-    ext->PacketCount = 0;
+    deviceInit = WdfControlDeviceInitAllocate(
+        driver,
+        &sddl
+    );
 
-    status = IoCreateSymbolicLink(&g_SymLinkName, &g_DeviceName);
+    if (deviceInit == NULL) {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    WdfDeviceInitSetDeviceType(
+        deviceInit,
+        FILE_DEVICE_UNKNOWN
+    );
+
+    WdfDeviceInitSetIoType(
+        deviceInit,
+        WdfDeviceIoBuffered
+    );
+
+    WdfDeviceInitSetExclusive(deviceInit, FALSE);
+
+    status = WdfDeviceInitAssignName(
+        deviceInit,
+        &g_DeviceName
+    );
+
     if (!NT_SUCCESS(status)) {
-        IoDeleteDevice(deviceObject);
+        WdfDeviceInitFree(deviceInit);
         return status;
     }
 
-    deviceObject->Flags |= DO_BUFFERED_IO;
-    
-    deviceObject->Flags &= ~DO_DEVICE_INITIALIZING;
+    WDF_FILEOBJECT_CONFIG_INIT(
+        &fileConfig,
+        DeviceFileCreate,
+        DeviceFileClose,
+        WDF_NO_EVENT_CALLBACK
+    );
 
-    DriverObject->MajorFunction[IRP_MJ_CREATE] = DispatchCreateClose;
-    DriverObject->MajorFunction[IRP_MJ_CLOSE]  = DispatchCreateClose;
-    DriverObject->DriverUnload = DriverUnload;
+    WdfDeviceInitSetFileObjectConfig(
+        deviceInit,
+        &fileConfig,
+        WDF_NO_OBJECT_ATTRIBUTES
+    );
+
+    WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(
+        &attributes,
+        DEVICE_CONTEXT
+    );
+
+    status = WdfDeviceCreate(
+        &deviceInit,
+        &attributes,
+        &device
+    );
+
+    if (!NT_SUCCESS(status)) {
+        WdfDeviceInitFree(deviceInit);
+        return status;
+    }
+
+    PDEVICE_CONTEXT context = GetDeviceContext(device);
+    context->PacketCount = 0;
+
+    status = WdfDeviceCreateSymbolicLink(
+        device,
+        &g_SymLinkName
+    );
+
+    if (!NT_SUCCESS(status)) {
+        WdfObjectDelete(device);
+        return status;
+    }
+
+    WdfControlFinishInitializing(device);
+
+    DbgPrintEx(
+        DPFLTR_IHVDRIVER_ID,
+        DPFLTR_INFO_LEVEL,
+        "[ProcWire] Driver loaded\n"
+    );
 
     return STATUS_SUCCESS;
 }
 
-NTSTATUS DispatchCreateClose(
-    _In_ PDEVICE_OBJECT DeviceObject,
-    _Inout_ PIRP Irp
+VOID DeviceFileCreate(
+    _In_ WDFDEVICE Device,
+    _In_ WDFREQUEST Request,
+    _In_ WDFFILEOBJECT FileObject
 )
 {
-    UNREFERENCED_PARAMETER(DeviceObject);
-    Irp->IoStatus.Status = STATUS_SUCCESS;
-    Irp->IoStatus.Information = 0;
-    IoCompleteRequest(Irp, IO_NO_INCREMENT);
-    return STATUS_SUCCESS;
+    UNREFERENCED_PARAMETER(Device);
+    UNREFERENCED_PARAMETER(FileObject);
+
+    DbgPrintEx(
+        DPFLTR_IHVDRIVER_ID,
+        DPFLTR_INFO_LEVEL,
+        "[ProcWire] Device opened\n"
+    );
+
+    WdfRequestComplete(Request, STATUS_SUCCESS);
 }
 
-VOID DriverUnload(PDRIVER_OBJECT DriverObject) 
+VOID DeviceFileClose(
+    _In_ WDFFILEOBJECT FileObject
+)
 {
-    UNREFERENCED_PARAMETER(DriverObject);
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "BYE!\n");
+    UNREFERENCED_PARAMETER(FileObject);
+
+    DbgPrintEx(
+        DPFLTR_IHVDRIVER_ID,
+        DPFLTR_INFO_LEVEL,
+        "[ProcWire] Device closed\n"
+    );
+}
+
+VOID DriverUnload(
+    _In_ WDFDRIVER Driver
+)
+{
+    UNREFERENCED_PARAMETER(Driver);
+
+    DbgPrintEx(
+        DPFLTR_IHVDRIVER_ID,
+        DPFLTR_INFO_LEVEL,
+        "[ProcWire] Driver unloaded\n"
+    );
 }
