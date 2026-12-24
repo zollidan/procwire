@@ -1,4 +1,8 @@
+mod driver;
+mod protocol;
+
 use clap::{Parser, Subcommand};
+
 
 #[derive(Parser)]
 #[command(
@@ -6,7 +10,7 @@ use clap::{Parser, Subcommand};
     version,
     about = "Windows process-aware network traffic analyzer"
 )]
-struct Cli {
+struct ProcWireCli {
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     verbose: u8,
 
@@ -54,8 +58,8 @@ enum DriverCommands {
     Status,
 }
 
-fn main() {
-    let cli = Cli::parse();
+fn main() -> anyhow::Result<()> {
+    let cli = ProcWireCli::parse();
 
     match cli.command {
         Commands::Driver { command } => match command {
@@ -77,7 +81,14 @@ fn main() {
         },
 
         Commands::Ping => {
-            println!("Checking driver connection...");
+            let version = driver::get_version()?;
+
+            println!("Driver connected");
+            println!(
+                "Protocol version: {}.{}",
+                version.Major,
+                version.Minor
+            );
         }
 
         Commands::Monitor { pid, process } => {
@@ -92,4 +103,6 @@ fn main() {
             }
         }
     }
+
+    Ok(())
 }

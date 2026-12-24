@@ -1,6 +1,8 @@
 #include <ntddk.h>
 #include <wdf.h>
 
+#include "../protocol/procwire.h"
+
 DRIVER_INITIALIZE DriverEntry;
 
 EVT_WDF_DRIVER_UNLOAD DriverUnload;
@@ -212,4 +214,65 @@ VOID DriverUnload(
         DPFLTR_INFO_LEVEL,
         "[ProcWire] Driver unloaded\n"
     );
+}
+
+VOID DeviceIoControlCallback(
+    WDFQUEUE Queue,
+    WDFREQUEST Request,
+    size_t OutputBufferLength,
+    size_t InputBufferLength,
+    ULONG IoControlCode
+)
+{
+    UNREFERENCED_PARAMETER(Queue);
+    UNREFERENCED_PARAMETER(OutputBufferLength);
+
+    NTSTATUS status;
+
+    switch (IoControlCode) {
+
+        case PROCWIRE_IOCTL_GET_VERSION: {
+            PPROCWIRE_VERSION version;
+
+            if (InputBufferLength != 0) {
+                WdfRequestComplete(
+                    Request,
+                    STATUS_INVALID_PARAMETER
+                );
+
+                return;
+            }
+
+            status = WdfRequestRetrieveOutputBuffer(
+                Request,
+                sizeof(PROCWIRE_VERSION),
+                (PVOID*)&version,
+                NULL
+            );
+
+            if (!NT_SUCCESS(status)) {
+                WdfRequestComplete(Request, status);
+                return;
+            }
+
+            version->Major = PROCWIRE_PROTOCOL_MAJOR;
+            version->Minor = PROCWIRE_PROTOCOL_MINOR;
+
+            WdfRequestCompleteWithInformation(
+                Request,
+                STATUS_SUCCESS,
+                sizeof(PROCWIRE_VERSION)
+            );
+
+            return;
+        }
+
+        default:
+            WdfRequestComplete(
+                Request,
+                STATUS_INVALID_DEVICE_REQUEST
+            );
+
+            return;
+    }
 }
