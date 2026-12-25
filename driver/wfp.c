@@ -19,6 +19,40 @@ static const GUID g_SubLayerKey = {
 static HANDLE g_Engine;
 static UINT32 g_CalloutId;
 
+static VOID CopyProcessPath(
+    _In_ const FWPS_INCOMING_METADATA_VALUES0* Metadata,
+    _Inout_ PROCWIRE_CONNECTION_EVENT* Event
+)
+{
+    if (!FWPS_IS_METADATA_FIELD_PRESENT(Metadata, FWPS_METADATA_FIELD_PROCESS_PATH)) {
+        return;
+    }
+    const FWP_BYTE_BLOB* path = Metadata->processPath;
+    if (path == NULL || path->data == NULL || path->size == 0
+        || path->size % sizeof(UINT16) != 0) {
+        return;
+    }
+
+    SIZE_T units = path->size / sizeof(UINT16);
+    UINT16 lastUnit;
+    RtlCopyMemory(&lastUnit, path->data + path->size - sizeof(lastUnit), sizeof(lastUnit));
+    if (lastUnit == 0) {
+        --units;
+    }
+
+    SIZE_T copied = min(units, PROCWIRE_MAX_PATH);
+    RtlCopyMemory(Event->ProcessPath, path->data, copied * sizeof(UINT16));
+    Event->ProcessPathTruncated = copied < units;
+    if (Event->ProcessPathTruncated) {
+        lastUnit = Event->ProcessPath[copied - 1];
+        if (lastUnit >= 0xD800 && lastUnit <= 0xDBFF) {
+            Event->ProcessPath[--copied] = 0;
+        }
+    }
+    Event->ProcessPathLength = (UINT16)copied;
+    Event->HasProcessPath = copied != 0;
+}
+
 static VOID NTAPI ClassifyConnectV4(
     _In_ const FWPS_INCOMING_VALUES0* FixedValues,
     _In_ const FWPS_INCOMING_METADATA_VALUES0* Metadata,
@@ -29,6 +63,7 @@ static VOID NTAPI ClassifyConnectV4(
 )
 {
     PROCWIRE_CONNECTION_EVENT event = {0};
+    LARGE_INTEGER timestamp;
     UNREFERENCED_PARAMETER(LayerData);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
@@ -42,6 +77,12 @@ static VOID NTAPI ClassifyConnectV4(
         return;
     }
 
+    KeQuerySystemTimePrecise(&timestamp);
+    event.Timestamp100ns = timestamp.QuadPart;
+    event.LocalAddress =
+        FixedValues->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_LOCAL_ADDRESS].value.uint32;
+    event.LocalPort =
+        FixedValues->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_LOCAL_PORT].value.uint16;
     event.RemoteAddress =
         FixedValues->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_REMOTE_ADDRESS].value.uint32;
     event.RemotePort =
@@ -52,6 +93,7 @@ static VOID NTAPI ClassifyConnectV4(
         event.HasProcessId = TRUE;
         event.ProcessId = Metadata->processId;
     }
+    CopyProcessPath(Metadata, &event);
     ProcWireCapturePush(&event);
 }
 
@@ -76,6 +118,7 @@ NTSTATUS ProcWireWfpInitialize(
     FWPM_SUBLAYER0 subLayer = {0};
     FWPM_CALLOUT0 callout = {0};
     FWPM_FILTER0 filter = {0};
+    UINT32 calloutId;
     NTSTATUS status;
     const CHAR* operation;
 
@@ -90,10 +133,11 @@ NTSTATUS ProcWireWfpInitialize(
     runtimeCallout.classifyFn = ClassifyConnectV4;
     runtimeCallout.notifyFn = NotifyFilter;
     operation = "FwpsCalloutRegister0";
-    status = FwpsCalloutRegister0(DeviceObject, &runtimeCallout, &g_CalloutId);
+    status = FwpsCalloutRegister0(DeviceObject, &runtimeCallout, &calloutId);
     if (!NT_SUCCESS(status)) {
         goto failed;
     }
+    g_CalloutId = calloutId;
 
     subLayer.subLayerKey = g_SubLayerKey;
     subLayer.displayData.name = L"ProcWire inspection";
@@ -142,6 +186,9 @@ failed:
 VOID ProcWireWfpUninitialize(VOID)
 {
     NTSTATUS status;
+    NTSTATUS lastUnregisterError = STATUS_SUCCESS;
+    // Relative delay: one second in 100 ns units.
+    LARGE_INTEGER retryDelay = { .QuadPart = -10000000LL };
 
     // Closing the dynamic session removes the filter, policy callout, and sublayer.
     if (g_Engine != NULL) {
@@ -157,17 +204,21 @@ VOID ProcWireWfpUninitialize(VOID)
         }
     }
 
-    // This callout never associates a flow context.
-    if (g_CalloutId != 0) {
+    while (g_CalloutId != 0) {
         status = FwpsCalloutUnregisterById0(g_CalloutId);
-        g_CalloutId = 0;
-        if (!NT_SUCCESS(status) && status != STATUS_FWP_CALLOUT_NOT_FOUND) {
+        if (status == STATUS_SUCCESS || status == STATUS_FWP_CALLOUT_NOT_FOUND) {
+            g_CalloutId = 0;
+            break;
+        }
+        if (status != lastUnregisterError) {
             DbgPrintEx(
                 DPFLTR_IHVDRIVER_ID,
                 DPFLTR_ERROR_LEVEL,
-                "[ProcWire] FwpsCalloutUnregisterById0 failed: 0x%08lX\n",
+                "[ProcWire] Callout unregister failed, retrying before unload: 0x%08lX\n",
                 (ULONG)status
             );
+            lastUnregisterError = status;
         }
+        KeDelayExecutionThread(KernelMode, FALSE, &retryDelay);
     }
 }

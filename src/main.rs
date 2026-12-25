@@ -67,6 +67,8 @@ enum SniffCommands {
         output: PathBuf,
     },
     /// Stop the running capture and let the writer drain queued events
+    ///
+    /// Can be run from another administrator terminal.
     Stop,
 }
 

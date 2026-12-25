@@ -2,6 +2,10 @@
 
 #define CAPTURE_QUEUE_SIZE 1024u
 
+C_ASSERT(sizeof(PROCWIRE_CONNECTION_EVENT) == 552);
+C_ASSERT(FIELD_OFFSET(PROCWIRE_CONNECTION_EVENT, ProcessPath) == 36);
+C_ASSERT(FIELD_OFFSET(PROCWIRE_CAPTURE_BATCH, Events) == 16);
+
 static KSPIN_LOCK g_Lock;
 static WDFFILEOBJECT g_Owner;
 static BOOLEAN g_Active;
@@ -39,6 +43,7 @@ VOID ProcWireCaptureStop(VOID)
 {
     KIRQL irql;
 
+    // A separate administrator CLI can stop capture; only the owner can drain it.
     KeAcquireSpinLock(&g_Lock, &irql);
     g_Active = FALSE;
     KeReleaseSpinLock(&g_Lock, irql);
@@ -81,7 +86,6 @@ NTSTATUS ProcWireCaptureRead(
 )
 {
     KIRQL irql;
-
     RtlZeroMemory(Batch, sizeof(*Batch));
 
     KeAcquireSpinLock(&g_Lock, &irql);
